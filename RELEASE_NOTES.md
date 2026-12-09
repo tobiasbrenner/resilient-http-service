@@ -126,4 +126,13 @@ See [Behaviour notes: falsy failover responses](https://github.com/tobiasbrenner
   `main` via npm trusted publishing (OIDC) with provenance. Prereleases are published with the dist-tag `next`.
 - Developer documentation in [`docs/`](https://github.com/tobiasbrenner/resilient-http-service/blob/main/docs/README.md), generated output in `generated/`.
 
+## 3.0.1 Release
+Security update of the build tooling. The library code is unchanged.
+
+3.0.0 was never published to npm, so 3.0.1 is the first 3.x release on npm. All 3.0.0 notes above apply.
+
+- Fix two moderate vulnerabilities in development dependencies: `i18next` (via `@compodoc/compodoc`) is resolved
+  to a patched version, and the unmaintained `copyfiles` (with a vulnerable `glob`) was removed.
+- `README.md`, `LICENSE` and `RELEASE_NOTES.md` are copied into the package by the library builder.
+
 [topicConfig]: https://github.com/tobiasbrenner/resilient-http-service/blob/main/projects/resilient-http-client/src/lib/model/type/resilience-config.type.ts
