@@ -1,71 +1,179 @@
-import { HttpClient, HttpResponse } from '@angular/common/http';
-import { Injectable } from '@angular/core';
-import { catchError, finalize, map, Observable, of, take, tap, throwError, timer } from 'rxjs';
-import { applyResilience, shouldLogResult, shouldTrace } from '../util/rx/resilience.rx-operator';
-import { v4 as uuidv4 } from 'uuid';
-import { THttpGetOption } from '../model/type/http-get-options.type';
-import { IResilienceConfig } from '../model/type/resilience.rx-operator.type';
-import { DEFAULT_RESILIENCE_CONFIG } from '../util/rx/resilience.rx-operator.config';
+import { HttpClient, HttpContext, HttpResponse } from '@angular/common/http';
+import { inject, Injectable } from '@angular/core';
+import { filter, map, Observable } from 'rxjs';
+import { executeResilientRequest } from '../core/resilient-request.executor';
+import { RESILIENCE_CONTEXT } from '../interceptor/resilience.interceptor';
+import { ResilienceConfigInput, ResilientHttpMethod } from '../model/type/resilience-config.type';
+import {
+    ObserveBody,
+    ObserveResponse,
+    ResilientRequestOptions,
+    ResilientRequestOptionsWithBody,
+} from '../model/type/resilient-request-options.type';
+import { RESILIENCE_CONFIG } from '../provider/resilient-http-client.provider';
+import { ResilienceEventStore } from '../state/resilience-event.store';
+import { resolveResilienceConfig } from '../util/config/resilience-config.util';
+
+type RequestOptions = ResilientRequestOptionsWithBody & { observe?: 'body' | 'response' };
+
+const createContextWithoutInterceptor = (context?: HttpContext): HttpContext => {
+    const resultContext = new HttpContext();
+
+    for (const token of context?.keys() ?? []) {
+        resultContext.set(token, context?.get(token));
+    }
+    return resultContext.set(RESILIENCE_CONTEXT, false);
+};
 
 @Injectable({
     providedIn: 'root',
 })
 export class ResilientHttpClientService {
-    constructor(private readonly httpClient: HttpClient) {}
+    private readonly httpClient = inject(HttpClient);
+    private readonly globalConfig = inject(RESILIENCE_CONFIG);
+    private readonly eventStore = inject(ResilienceEventStore);
 
-    public get<T>(url: string, resilienceConfig: Partial<IResilienceConfig>, options?: THttpGetOption): Observable<T> {
-        const finalConfig = {
-            ...DEFAULT_RESILIENCE_CONFIG,
-            ...resilienceConfig,
-        } as IResilienceConfig;
-        const uuid = uuidv4();
-        const isDelayedSubscription = timer(finalConfig.isDelayedAfterMs)
-            .pipe(take(1))
-            .subscribe(() => {
-                finalConfig.onRequestDelayed(finalConfig.topic, uuid);
-            });
-        const timeStart = Date.now();
+    public get<T>(
+        url: string,
+        config: ResilienceConfigInput<T>,
+        options: ResilientRequestOptions & ObserveResponse,
+    ): Observable<HttpResponse<T>>;
+    public get<T>(
+        url: string,
+        config: ResilienceConfigInput<T>,
+        options?: ResilientRequestOptions & ObserveBody,
+    ): Observable<T>;
+    public get<T>(url: string, config: ResilienceConfigInput<T>, options?: RequestOptions): Observable<unknown> {
+        return this.request<T>('GET', url, config, options);
+    }
 
-        finalConfig.onRequestStart(finalConfig.topic, uuid);
+    public head<T = null>(
+        url: string,
+        config: ResilienceConfigInput<T>,
+        options: ResilientRequestOptions & ObserveResponse,
+    ): Observable<HttpResponse<T>>;
+    public head<T = null>(
+        url: string,
+        config: ResilienceConfigInput<T>,
+        options?: ResilientRequestOptions & ObserveBody,
+    ): Observable<T>;
+    public head<T>(url: string, config: ResilienceConfigInput<T>, options?: RequestOptions): Observable<unknown> {
+        return this.request<T>('HEAD', url, config, options);
+    }
 
-        return this.httpClient
-            .get<T>(url, {
-                ...options,
-                observe: 'response',
-            })
-            .pipe(
-                applyResilience(finalConfig, uuid),
-                map((res: HttpResponse<T>) => res.body as T),
-                tap((res) => {
-                    if (shouldLogResult(finalConfig)) {
-                        // eslint-disable-next-line no-console
-                        console.log(finalConfig.topic, res);
-                    }
-                }),
-                catchError((err) => {
-                    const topicRelatedConfig = finalConfig.topicToConfigDict[finalConfig.topic];
+    public options<T>(
+        url: string,
+        config: ResilienceConfigInput<T>,
+        options: ResilientRequestOptions & ObserveResponse,
+    ): Observable<HttpResponse<T>>;
+    public options<T>(
+        url: string,
+        config: ResilienceConfigInput<T>,
+        options?: ResilientRequestOptions & ObserveBody,
+    ): Observable<T>;
+    public options<T>(url: string, config: ResilienceConfigInput<T>, options?: RequestOptions): Observable<unknown> {
+        return this.request<T>('OPTIONS', url, config, options);
+    }
 
-                    if (topicRelatedConfig) {
-                        if (topicRelatedConfig.failoverResponse) {
-                            return of(topicRelatedConfig.failoverResponse as T);
-                        }
-                    }
-                    return throwError(() => err);
-                }),
-                finalize(() => {
-                    if (shouldTrace(finalConfig)) {
-                        const timeEnd = Date.now();
-                        // eslint-disable-next-line no-console
-                        console.log(
-                            `Fetch time in ms of call-topic ${finalConfig.topic}:`,
-                            finalConfig.topic,
-                            uuid,
-                            timeEnd - timeStart,
-                        );
-                    }
-                    finalConfig.onRequestFinalize(finalConfig.topic, uuid);
-                    isDelayedSubscription.unsubscribe();
-                }),
-            );
+    public post<T>(
+        url: string,
+        body: unknown,
+        config: ResilienceConfigInput<T>,
+        options: ResilientRequestOptions & ObserveResponse,
+    ): Observable<HttpResponse<T>>;
+    public post<T>(
+        url: string,
+        body: unknown,
+        config: ResilienceConfigInput<T>,
+        options?: ResilientRequestOptions & ObserveBody,
+    ): Observable<T>;
+    public post<T>(
+        url: string,
+        body: unknown,
+        config: ResilienceConfigInput<T>,
+        options?: RequestOptions,
+    ): Observable<unknown> {
+        return this.request<T>('POST', url, config, { ...options, body });
+    }
+
+    public put<T>(
+        url: string,
+        body: unknown,
+        config: ResilienceConfigInput<T>,
+        options: ResilientRequestOptions & ObserveResponse,
+    ): Observable<HttpResponse<T>>;
+    public put<T>(
+        url: string,
+        body: unknown,
+        config: ResilienceConfigInput<T>,
+        options?: ResilientRequestOptions & ObserveBody,
+    ): Observable<T>;
+    public put<T>(
+        url: string,
+        body: unknown,
+        config: ResilienceConfigInput<T>,
+        options?: RequestOptions,
+    ): Observable<unknown> {
+        return this.request<T>('PUT', url, config, { ...options, body });
+    }
+
+    public patch<T>(
+        url: string,
+        body: unknown,
+        config: ResilienceConfigInput<T>,
+        options: ResilientRequestOptions & ObserveResponse,
+    ): Observable<HttpResponse<T>>;
+    public patch<T>(
+        url: string,
+        body: unknown,
+        config: ResilienceConfigInput<T>,
+        options?: ResilientRequestOptions & ObserveBody,
+    ): Observable<T>;
+    public patch<T>(
+        url: string,
+        body: unknown,
+        config: ResilienceConfigInput<T>,
+        options?: RequestOptions,
+    ): Observable<unknown> {
+        return this.request<T>('PATCH', url, config, { ...options, body });
+    }
+
+    public delete<T>(
+        url: string,
+        config: ResilienceConfigInput<T>,
+        options: ResilientRequestOptionsWithBody & ObserveResponse,
+    ): Observable<HttpResponse<T>>;
+    public delete<T>(
+        url: string,
+        config: ResilienceConfigInput<T>,
+        options?: ResilientRequestOptionsWithBody & ObserveBody,
+    ): Observable<T>;
+    public delete<T>(url: string, config: ResilienceConfigInput<T>, options?: RequestOptions): Observable<unknown> {
+        return this.request<T>('DELETE', url, config, options);
+    }
+
+    private request<T>(
+        method: ResilientHttpMethod,
+        url: string,
+        config: ResilienceConfigInput<T>,
+        options: RequestOptions = {},
+    ): Observable<T | HttpResponse<T>> {
+        const { observe = 'body', context, ...httpOptions } = options;
+        const request$ = this.httpClient.request<unknown>(method, url, {
+            ...httpOptions,
+            context: createContextWithoutInterceptor(context),
+            observe: 'response',
+        });
+
+        return executeResilientRequest(
+            request$,
+            resolveResilienceConfig(config, this.globalConfig),
+            this.eventStore,
+            method,
+            url,
+        ).pipe(
+            filter((event): event is HttpResponse<unknown> => event instanceof HttpResponse),
+            map((response) => (observe === 'response' ? (response as HttpResponse<T>) : (response.body as T))),
+        );
     }
 }

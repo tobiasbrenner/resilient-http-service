@@ -1,109 +1,67 @@
-import { delay, Observable, of, throwError } from 'rxjs';
-import { HttpContext, HttpErrorResponse, HttpHeaders, HttpParams } from '@angular/common/http';
+import { defer, delay, Observable, of, throwError } from 'rxjs';
+import { HttpErrorResponse, HttpHeaders, HttpResponse } from '@angular/common/http';
+import { Mock } from 'vitest';
+
+export interface HttpClientMockFailure {
+    error?: unknown;
+    headers?: HttpHeaders;
+    status?: number;
+    statusText?: string;
+    url?: string;
+}
+
+const toHttpResponse = (result: unknown): HttpResponse<unknown> =>
+    result instanceof HttpResponse
+        ? result
+        : new HttpResponse(result as { status?: number; body?: unknown; headers?: HttpHeaders });
 
 export class HttpClientMock {
-    private nextResultList: any[];
-    private nextDelayList: number[];
-    private failOnNextGetRequestList: Array<{
-        error?: any;
-        headers?: HttpHeaders;
-        status?: number;
-        statusText?: string;
-        url?: string;
-    }>;
+    private nextResultList: unknown[] = [];
+    private nextDelayList: number[] = [];
+    private failOnNextRequestList: HttpClientMockFailure[] = [];
 
-    public getSpy: jest.SpyInstance;
+    public requestCount = 0;
 
-    constructor() {
-        // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-        // @ts-ignore
-        this.getSpy = jest.spyOn(this, 'get');
-        this.nextResultList = [];
-        this.nextDelayList = [];
-        this.failOnNextGetRequestList = [];
+    public readonly requestSpy: Mock<(method: string, url: string, options?: unknown) => Observable<unknown>> = vi.fn(
+        (method: string, url: string, options?: unknown): Observable<unknown> => defer(() => this.handleRequest()),
+    );
+
+    public request<T>(method: string, url: string, options?: unknown): Observable<T> {
+        return this.requestSpy(method, url, options) as Observable<T>;
     }
 
-    public setNextResult(result: any): void {
+    public setNextResult(result: unknown): void {
         this.nextResultList = [result];
     }
 
-    public setNextResultList(resultList: any[]): void {
+    public setNextResultList(resultList: unknown[]): void {
         this.nextResultList = resultList;
-    }
-
-    public setNextDelayList(delayList: number[]): void {
-        this.nextDelayList = delayList;
     }
 
     public setNextDelay(delayInMs: number, append: boolean = false): void {
         this.nextDelayList = append ? [...this.nextDelayList, delayInMs] : [delayInMs];
     }
 
-    public clearResultList(): void {
-        this.nextResultList = [];
+    public setFailOnNextRequest(config: HttpClientMockFailure, append: boolean = false): void {
+        this.failOnNextRequestList = append ? [...this.failOnNextRequestList, config] : [config];
     }
 
-    public pushNextResult(result: any): void {
-        this.nextResultList.push(result);
+    public setFailOnNextRequestList(configList: HttpClientMockFailure[]): void {
+        this.failOnNextRequestList = configList;
     }
 
-    public get<T>(
-        url: string,
-        options?: {
-            headers?:
-                | HttpHeaders
-                | {
-                      [header: string]: string | string[];
-                  };
-            context?: HttpContext;
-            observe?: 'body';
-            params?:
-                | HttpParams
-                | {
-                      [param: string]: string | number | boolean | ReadonlyArray<string | number | boolean>;
-                  };
-            reportProgress?: boolean;
-            responseType?: 'json';
-            withCredentials?: boolean;
-        },
-    ): Observable<T> {
-        const failWithResult = this.failOnNextGetRequestList.shift();
+    private handleRequest(): Observable<unknown> {
+        const failWithResult = this.failOnNextRequestList.shift();
 
+        this.requestCount += 1;
         if (failWithResult) {
             return throwError(() => new HttpErrorResponse(failWithResult));
         }
-
         if (!this.nextResultList.length) {
             throw new Error('HttpClientMock has no specified result set. Check your test setup!');
         }
-
         const delayMs = this.nextDelayList.shift() || 0;
 
-        return of(this.nextResultList.shift() as T).pipe(delay(delayMs));
-    }
-
-    public setFailOnNextRequest(
-        config: {
-            error?: any;
-            headers?: HttpHeaders;
-            status?: number;
-            statusText?: string;
-            url?: string;
-        },
-        append: boolean = false,
-    ): void {
-        this.failOnNextGetRequestList = append ? [...this.failOnNextGetRequestList, config] : [config];
-    }
-
-    public setFailOnNextRequestList(
-        configList: Array<{
-            error?: any;
-            headers?: HttpHeaders;
-            status?: number;
-            statusText?: string;
-            url?: string;
-        }>,
-    ): void {
-        this.failOnNextGetRequestList = configList;
+        return of(toHttpResponse(this.nextResultList.shift())).pipe(delay(delayMs));
     }
 }
