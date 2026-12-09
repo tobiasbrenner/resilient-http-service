@@ -1,94 +1,182 @@
-import { concatMap, delay, map, MonoTypeOperatorFunction, of, retry, Subject, take, tap } from 'rxjs';
-import { IResilienceConfig, TTopicPropName } from '../../model/type/resilience.rx-operator.type';
+import { defer, MonoTypeOperatorFunction, Observable, retry, Subject, switchMap, take, throwError, timer } from 'rxjs';
+import { ResilienceConfig, ResilientHttpMethod } from '../../model/type/resilience-config.type';
+import { getRetryAfterMs } from '../http/retry-after.util';
+import { applyJitter, applyRetryAfterJitter } from '../retry/retry-delay.util';
 
-export const getTopicSpecificBooleanOrDefault = (config: IResilienceConfig, propertyName: TTopicPropName): boolean => {
-    const topicConfig = config.topicToConfigDict[config.topic];
-    const isDefinedByTopicConfig = topicConfig && topicConfig[propertyName] !== undefined;
+export interface RetryDelay {
+    delayMs: number | null;
+    retryAfterMs: number | null;
+}
 
-    return isDefinedByTopicConfig ? (topicConfig[propertyName] as boolean) : config[propertyName];
+export interface ResilienceRetryInfo {
+    retryCount: number;
+    nextRetryInMs: number;
+    failedOnStatusCode: number;
+    retryAfterMs: number | null;
+}
+
+export interface ResilienceWaitingForUserDecisionInfo {
+    retryCount: number;
+    failedOnStatusCode: number;
+    retryAt: number | null;
+    decision: Subject<boolean>;
+}
+
+export interface ResilienceFailInfo {
+    message: string;
+    error: unknown;
+    failedOnStatusCode: number | null;
+    retryAt: number | null;
+}
+
+export interface ResilienceListener {
+    retry(info: ResilienceRetryInfo): void;
+    waitingForUserDecision(info: ResilienceWaitingForUserDecisionInfo): void;
+    fail(info: ResilienceFailInfo): void;
+}
+
+export interface ApplyResilienceOptions {
+    method?: ResilientHttpMethod;
+    listener?: ResilienceListener;
+    random?(): number;
+}
+
+const getErrorStatus = (error: unknown): number | undefined => (error as { status?: number } | null)?.status;
+
+export const getApplicableRetryAfterMs = (config: ResilienceConfig, error: unknown): number | null => {
+    const status = getErrorStatus(error);
+
+    if (!config.respectRetryAfterHeader || status === undefined || !config.retryAfterStatusCodeList.includes(status)) {
+        return null;
+    }
+    return getRetryAfterMs(error);
 };
 
-const isRetryDisabled = (config: IResilienceConfig): boolean =>
-    getTopicSpecificBooleanOrDefault(config, 'disableRetry');
+export const getNextRetryDelay = (
+    config: ResilienceConfig,
+    error: unknown,
+    retryIndex: number,
+    random: () => number = Math.random,
+): RetryDelay => {
+    const retryAfterMs = getApplicableRetryAfterMs(config, error);
 
-const waitForUserDecision = (config: IResilienceConfig): boolean =>
-    getTopicSpecificBooleanOrDefault(config, 'waitForUserDecision');
+    if (retryIndex >= config.retryIntervalInMillisList.length) {
+        return { delayMs: null, retryAfterMs };
+    }
+    const configuredDelayMs = config.retryIntervalInMillisList[retryIndex];
 
-export const shouldLogResult = (config: IResilienceConfig): boolean =>
-    getTopicSpecificBooleanOrDefault(config, 'logResult');
+    if (retryAfterMs === null) {
+        return { delayMs: applyJitter(configuredDelayMs, config.retryJitter, random), retryAfterMs };
+    }
+    if (retryAfterMs > config.maxRetryAfterMs) {
+        return { delayMs: null, retryAfterMs };
+    }
+    return {
+        delayMs: applyRetryAfterJitter(
+            Math.max(configuredDelayMs, retryAfterMs),
+            config.retryJitter,
+            config.retryAfterJitterRatio,
+            random,
+        ),
+        retryAfterMs,
+    };
+};
 
-export const shouldTrace = (config: IResilienceConfig): boolean => getTopicSpecificBooleanOrDefault(config, 'trace');
+export const createCallbackListener = (config: ResilienceConfig, requestId: string): ResilienceListener => ({
+    retry: (info): void =>
+        config.onRequestRetry?.(config.topic, requestId, info.retryCount, info.nextRetryInMs, info.failedOnStatusCode),
+    waitingForUserDecision: (info): void =>
+        config.onWaitingForUserDecision?.(
+            config.topic,
+            requestId,
+            info.retryCount,
+            info.failedOnStatusCode,
+            info.decision,
+        ),
+    fail: (info): void => config.onFail?.(config.topic, requestId, info.message),
+});
 
-export const applyResilience = <T>(config: IResilienceConfig, uuid: string): MonoTypeOperatorFunction<T> => {
-    const userRetryOrCancelSubject = new Subject<boolean>();
-    let retryCount = 0;
+const isRetryable = (config: ResilienceConfig, method: ResilientHttpMethod, status: number): boolean =>
+    !config.disableRetry && config.retryOnMethodList.includes(method) && config.retryOnStatusCodeList.includes(status);
 
-    return retry<T>({
-        delay: (error) =>
-            of(error).pipe(
-                concatMap((err) => {
-                    if (isRetryDisabled(config) || !config.retryOnStatusCodeList.includes(err.status)) {
-                        const topicSpecificMessageOrEmpty = config.topicToConfigDict[config.topic]?.failMessage || '';
+export const applyResilience =
+    <T>(
+        config: ResilienceConfig,
+        requestId: string,
+        options: ApplyResilienceOptions = {},
+    ): MonoTypeOperatorFunction<T> =>
+    (source: Observable<T>): Observable<T> =>
+        defer(() => {
+            const {
+                method = 'GET',
+                listener = createCallbackListener(config, requestId),
+                random = Math.random,
+            } = options;
+            const userRetryOrCancelSubject = new Subject<boolean>();
+            let retryCount = 0;
 
-                        config.onFail(config.topic, uuid, topicSpecificMessageOrEmpty);
-                        throw err;
-                    }
-                    retryCount = retryCount + 1;
-                    const retries = retryCount;
+            const fail = (error: unknown, retryAt: number | null): Observable<never> => {
+                listener.fail({
+                    message: config.failMessage ?? '',
+                    error,
+                    failedOnStatusCode: getErrorStatus(error) ?? null,
+                    retryAt,
+                });
+                return throwError(() => error);
+            };
 
-                    if (retryCount <= config.retryIntervalInMillisList.length) {
-                        return of(err).pipe(
-                            tap(() =>
-                                config.onRequestRetry(
-                                    config.topic,
-                                    uuid,
-                                    retries,
-                                    config.retryIntervalInMillisList[retries - 1],
-                                    err.status,
-                                ),
-                            ),
-                            delay(config.retryIntervalInMillisList[retryCount - 1]),
-                        );
-                    } else {
+            return source.pipe(
+                retry<T>({
+                    delay: (error) => {
+                        const status = getErrorStatus(error);
+
+                        if (status === undefined || !isRetryable(config, method, status)) {
+                            return fail(error, null);
+                        }
+                        retryCount = retryCount + 1;
+                        const retries = retryCount;
+                        const { delayMs, retryAfterMs } = getNextRetryDelay(config, error, retries - 1, random);
+                        const retryAt = retryAfterMs === null ? null : Date.now() + retryAfterMs;
+
+                        if (delayMs !== null) {
+                            listener.retry({
+                                retryCount: retries,
+                                nextRetryInMs: delayMs,
+                                failedOnStatusCode: status,
+                                retryAfterMs,
+                            });
+                            return timer(delayMs);
+                        }
                         retryCount = 0;
 
-                        if (waitForUserDecision(config)) {
-                            config.onWaitingForUserDecision(
-                                config.topic,
-                                uuid,
-                                retries,
-                                err.status,
-                                userRetryOrCancelSubject,
-                            );
-                            return userRetryOrCancelSubject.asObservable().pipe(
-                                take(1),
-                                map((shouldRetry) => {
-                                    if (shouldRetry) {
-                                        config.onRequestRetry(
-                                            config.topic,
-                                            uuid,
-                                            retries,
-                                            config.retryIntervalInMillisList[retries - 1],
-                                            err.status,
-                                        );
-                                        return of(err);
-                                    }
-                                    const topicSpecificMessageOrEmpty =
-                                        config.topicToConfigDict[config.topic]?.failMessage || '';
-
-                                    config.onFail(config.topic, uuid, topicSpecificMessageOrEmpty);
-                                    throw err;
-                                }),
-                            );
-                        } else {
-                            const topicSpecificMessageOrEmpty =
-                                config.topicToConfigDict[config.topic]?.failMessage || '';
-
-                            config.onFail(config.topic, uuid, topicSpecificMessageOrEmpty);
-                            throw err;
+                        if (!config.waitForUserDecision) {
+                            return fail(error, retryAt);
                         }
-                    }
+                        listener.waitingForUserDecision({
+                            retryCount: retries,
+                            failedOnStatusCode: status,
+                            retryAt,
+                            decision: userRetryOrCancelSubject,
+                        });
+
+                        return userRetryOrCancelSubject.pipe(
+                            take(1),
+                            switchMap((shouldRetry) => {
+                                if (!shouldRetry) {
+                                    return fail(error, retryAt);
+                                }
+                                const remainingMs = retryAt === null ? 0 : Math.max(0, retryAt - Date.now());
+
+                                listener.retry({
+                                    retryCount: retries,
+                                    nextRetryInMs: remainingMs,
+                                    failedOnStatusCode: status,
+                                    retryAfterMs,
+                                });
+                                return timer(remainingMs);
+                            }),
+                        );
+                    },
                 }),
-            ),
-    });
-};
+            );
+        });

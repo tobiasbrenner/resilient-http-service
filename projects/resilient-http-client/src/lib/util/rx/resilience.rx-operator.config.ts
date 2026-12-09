@@ -1,7 +1,7 @@
-import { IResilienceConfig } from '../../model/type/resilience.rx-operator.type';
+import { ResilienceConfig } from '../../model/type/resilience-config.type';
 import { HttpStatusCode } from '@angular/common/http';
 
-export const DEFAULT_RESILIENCE_CONFIG: Partial<IResilienceConfig> = {
+export const DEFAULT_RESILIENCE_CONFIG: Partial<ResilienceConfig> = {
     isDelayedAfterMs: 3000,
     disableRetry: false,
     logResult: false,
@@ -15,12 +15,12 @@ export const DEFAULT_RESILIENCE_CONFIG: Partial<IResilienceConfig> = {
         HttpStatusCode.ServiceUnavailable,
         HttpStatusCode.GatewayTimeout,
     ],
+    retryOnMethodList: ['GET', 'HEAD', 'OPTIONS'],
     retryIntervalInMillisList: [0, 200, 500, 1000, 1000],
+    retryJitter: 'equal',
+    respectRetryAfterHeader: true,
+    retryAfterStatusCodeList: [HttpStatusCode.TooManyRequests, HttpStatusCode.ServiceUnavailable],
+    maxRetryAfterMs: 30000,
+    retryAfterJitterRatio: 0.1,
     topicToConfigDict: {},
-    onWaitingForUserDecision: (): void => {},
-    onFail: (): void => {},
-    onRequestDelayed: (): void => {},
-    onRequestRetry: (): void => {},
-    onRequestStart: (): void => {},
-    onRequestFinalize: (): void => {},
 };

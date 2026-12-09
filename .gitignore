@@ -1,8 +1,5 @@
 .vscode/
-doc/code/
-doc/license/
-doc/statistics/
-doc/test/
+/generated
 .yarn-cache
 
 # See http://help.github.com/ignore-files/ for more about ignoring files.
@@ -21,6 +18,9 @@ yarn-error.log
 
 # IDEs and editors
 .idea/
+*.iml
+*.ipr
+*.iws
 .project
 .classpath
 .c9/
