@@ -134,5 +134,7 @@ Security update of the build tooling. The library code is unchanged.
 - Fix two moderate vulnerabilities in development dependencies: `i18next` (via `@compodoc/compodoc`) is resolved
   to a patched version, and the unmaintained `copyfiles` (with a vulnerable `glob`) was removed.
 - `README.md`, `LICENSE` and `RELEASE_NOTES.md` are copied into the package by the library builder.
+- Security: the publish workflow runs on pushes to `main` only. Before, it was triggered via `workflow_run`, which
+  could have run code from fork pull requests with the permission to publish via npm trusted publishing.
 
 [topicConfig]: https://github.com/tobiasbrenner/resilient-http-service/blob/main/projects/resilient-http-client/src/lib/model/type/resilience-config.type.ts

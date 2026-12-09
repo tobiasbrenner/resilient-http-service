@@ -72,9 +72,13 @@ The `commit-msg` hook rejects other messages.
 2. Add a section to [`RELEASE_NOTES.md`](../RELEASE_NOTES.md).
 3. Merge to `main`.
 
-The `Publish to NPM` workflow runs after a successful `BuildLintTestWorkflow` run on `main`. It builds, tests and
-publishes the package via **npm trusted publishing** (OIDC). No npm token is needed. Provenance attestations are
-generated automatically.
+The `Publish to NPM` workflow runs for every push to `main` of this repository. It builds, lints, tests and publishes
+the package via **npm trusted publishing** (OIDC). No npm token is needed. Provenance attestations are generated
+automatically.
+
+Only the publish job gets the `id-token: write` permission, and it is never triggered by pull requests or forks.
+Do not change it to `workflow_run` or `pull_request_target`: those run in the privileged context of the repository and
+would allow code from forks to publish the package.
 
 npm rejects a publish of an already existing version, so merges without version bump do not publish anything.
 
