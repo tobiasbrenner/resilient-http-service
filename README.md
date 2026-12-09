@@ -1,134 +1,173 @@
-# Resilience Client
+# Resilient HTTP Client
 
-This is an augmented [Angular HttpClient][angular-http-client] which overrides the get method to enrich resilience
-behaviour.
+Resilient HTTP requests for Angular, built on top of [`HttpClient`][angular-http-client]:
 
-## Preconditions
-Install it via ```yarn add resilient-http-client```
+- configurable retries with **jitter** and **exponential backoff**
+- respects the [`Retry-After`][retry-after] header of `429` and `503` responses
+- safe defaults: `GET`, `HEAD`, `OPTIONS` are retried, write requests only after opt-in
+- "request is delayed" detection and an optional **user decision** (retry or cancel) after the retry loop failed
+- topic based overrides, fail messages and **type safe** failover responses
+- **signals** for the request state and an **event stream** for notifications
+- an Observable API, a signal based API built on Angular's `rxResource` and an **interceptor** for plain `HttpClient`
+  requests and `httpResource`
 
-## Docs
+See it in action in the [live demo][live-demo] ([source][demo]).
 
-### Default configuration
-The [default config][default-config] is the following:
+## Compatibility
+
+| resilient-http-client | Angular | Node.js                                |
+|-----------------------|---------|----------------------------------------|
+| 3.x                   | 22.x    | `^22.22.3 \|\| ^24.15.0 \|\| >=26.0.0` |
+| 2.x                   | 17 - 19 | see Angular requirements               |
+
+Upgrading from 2.x? Read the [migration guide][docs-migration].
+
+## Installation
+
+```shell
+yarn add resilient-http-client
+# or
+npm install resilient-http-client
+```
+
+## Quick start
 
 ```TypeScript
-export const DEFAULT_RESILIENCE_CONFIG: Partial<IResilienceConfig> = {
-    /* the ms after which a request is reported via call
-        to onRequestDelayed fn that it is delayed*/
-    isDelayedAfterMs: 3000,
-    /* flag to enable/disable the whole resilience behaviour */
-    disableRetry: false,
-    /* flag to enable/disable automatic log output for the response payload */
-    logResult: false,
-    /* flag to enable/disable automatic trace of request execution time */
-    trace: false,
-    /* flag to enable/disable 'wait on error' behaviour.
-        If enabled, onWaitingForUserDecision fn will be called in case the retry loop failed.
-        The user can restart the loop or cancel the request be sending a boolean flag to the
-        userRetryOrCancel subject */
-    waitForUserDecision: false,
-    /* Default list of status codes for which a retry will be done.
-        All other error status codes will cause an exception and cause the stream to close.
-        No resilience behaviour will be added, except eventing (onFail, onRequestStart, onRequestFinalze)
-        and, if configured via topicToConfigDict, a fallback response will be returned. */
-    retryOnStatusCodeList: [
-        HttpStatusCode.RequestTimeout,
-        HttpStatusCode.Locked,
-        HttpStatusCode.TooManyRequests,
-        HttpStatusCode.InternalServerError,
-        HttpStatusCode.BadGateway,
-        HttpStatusCode.ServiceUnavailable,
-        HttpStatusCode.GatewayTimeout,
+// app.config.ts
+export const appConfig: ApplicationConfig = {
+    providers: [
+        provideHttpClient(withFetch()),
+        provideResilientHttpClient({
+            topicToConfigDict: {
+                [API_TOPIC.PRODUCT_LIST]: { failMessage: 'error.productList', failoverResponse: [] },
+                [API_TOPIC.SAVE_ORDER]: { retryOnMethodList: ['POST'], waitForUserDecision: true },
+            },
+        }),
     ],
-    /* Default retry interval list in milliseconds. This list means: if the initial request fails and
-        it was a status code from the retryOnStatusCodeList list, retry immediately, then after waiting for
-        200 if it still failed, and then after additional 500 again, etc. until there is no more ms in the array.
-        The retry loop will stop after looping through the retryIntervalInMillisList array.
-        If waitForUserDecision was false, it will then throw an expection and close the stream.
-        In this case, if configured via topicToConfigDict, a fallback response will be returned or it will just throw.
-    */
-    retryIntervalInMillisList: [0, 200, 500, 1000, 1000],
-    /* The possibility to:
-       - override boolean flags (waitForUserDecision, disableRetry, logResult, trace) and
-       - specify a custom failMessage (recommendation is to use a localization key here)
-         and specify a topic specific failover response value. Hint: this can also be used for Regarding Topics: mocking 
-         responses of not yet implemented backend endpoints in dev state.
-         Regarding Topics: Recommendation is to use a string enum for all topics in your app.
-         You can use them also to switch case custom visualization when handling the events centrally for example
-         in an SnackbarService which consumes all events from the resillience service. */
-    topicToConfigDict: {},
-    /* Event listener callback for onWaitingForUserDecision event. Will be called if retry loop failed
-        and waitForUserDecision flag was true globally or for the regarding topic, configured
-        via topicToConfigDict. */ 
-    onWaitingForUserDecision: (
-        // the topic of the request, typically the name of the API fn or its intent
-        topic: string,
-        /* unique id for the current request. Will be the same for each event callback invocation
-           for the regarding request. */
-        uuid: string, 
-        retryCount: number, // how many times did the resilience pattern tried to retry the failed request
-        failedOnStatusCode: HttpStatusCode, // the HttpStatusCode of the last failed request 
-        userRetryOrCancel: Subject<boolean>, // subject to cause retry loop to start again (true) or cancel the request (false)
-    ): void => {},
-    onFail: (topic: string, uuid: string, message: string): void => {},
-    onRequestDelayed: (topic: string, uuid: string): void => {},
-    onRequestRetry: (
-        topic: string,
-        uuid: string,
-        retryCount: number,
-        nextRetry: number, // next retry will be done in x ms
-        failedOnHttpStatusCode: HttpStatusCode,
-    ): void => {},
-    onRequestStart: (topic: string, uuid: string): void => {},
-    onRequestFinalize: (topic: string, uuid: string): void => {},
 };
 ```
 
-### Recommended: use a builder for topic specific resilience config enrichment
-```TypeScript
-// RESILIENT_API_TOPIC = string enum with all resilience topics of your app
-export const buildResilienceConfigForTopic = (topic: RESILIENT_API_TOPIC): IResilienceConfig => {
-    return {
-        ...DEFAULT_RESILIENCE_CONFIG, // the default resilience config from this library
-        ...RESILIENCE_CONFIG, // a reference to your global resilience config, typically located in ./src/app/config/resilience.config.ts
-        topic, // add the topic flag
-    } as IResilienceConfig;
-};
-```
+### Observable API
 
-## Demo usage:
 ```TypeScript
-@Injectable({
-providedIn: 'root',
-})
-export class SampleApiService {
+@Injectable({ providedIn: 'root' })
+export class ProductApiService {
+    private readonly resilientHttpClient = inject(ResilientHttpClientService);
 
-    constructor(
-        private readonly resilientHttpClientService: ResilientHttpClientService,
-    ) {
+    public getProductList$(): Observable<Product[]> {
+        return this.resilientHttpClient.get<Product[]>('/api/products', API_TOPIC.PRODUCT_LIST);
     }
 
-    public getYourDtoList$(bySomeId: ISampleId): Observable<ISampleDto[]> {
-        /* everything as like the normal use of Angular HttpClient, just enriched by a topic unspecific (global) or
-           topic specific resilient config which specifies the wanted failover behaviour */
-        return this.resilientHttpClientService
-            .get<
-                ISampleDto[]
-            >('/some/url/to/the/dto/api', buildResilienceConfigForTopic(RESILIENT_API_TOPIC.SAMPLE_DTO_LIST));
+    public saveOrder$(order: Order): Observable<Order> {
+        return this.resilientHttpClient.post<Order>('/api/orders', order, API_TOPIC.SAVE_ORDER);
     }
 }
 ```
 
-### The code documentation
-Take a look at the code documentation by opening the index.html file.
-- Folder: <code>/doc/code</code>
+### Signal API
 
-### Test coverage report
-Take a look at the test coverage by opening the index.html file.
-- Folder: <code>/doc/test</code>
+```TypeScript
+export class ProductComponent {
+    public readonly productId = input.required<string>();
 
+    protected readonly product = resilientResource<Product>(
+        () => `/api/products/${this.productId()}`,
+        API_TOPIC.PRODUCT,
+    );
+}
+```
 
-**Love the Resilience Client? Give our repo a star :star: :arrow_up:.**
+### Interceptor (plain `HttpClient` and `httpResource`)
 
-[default-config]: ./projects/resilient-http-client/src/lib/util/rx/resilience.rx-operator.config.ts
-[angular-http-client]: https://angular.io/api/common/http/HttpClient
+```TypeScript
+provideHttpClient(withInterceptors([resilienceInterceptor]));
+
+protected readonly product = httpResource<Product>(() => ({
+    url: `/api/products/${this.productId()}`,
+    context: resilienceContext(API_TOPIC.PRODUCT),
+}));
+```
+
+### Typed topics
+
+```TypeScript
+declare module 'resilient-http-client' {
+    interface ResilienceTopicRegistry {
+        PRODUCT_LIST: Product[];
+        PRODUCT: Product;
+    }
+}
+// unknown topics and wrong failover responses are compile errors now
+```
+
+### Events and state
+
+```TypeScript
+const events = inject(ResilienceEventsService);
+
+events.delayedRequests();                  // signal: requests taking longer than usual
+events.requestsWaitingForUserDecision();   // signal: requests waiting for retry() / cancel()
+events.on('fail').subscribe(({ message }) => snackbar.showError(message));
+```
+
+## Default configuration
+
+```TypeScript
+export const DEFAULT_RESILIENCE_CONFIG: Partial<ResilienceConfig> = {
+    isDelayedAfterMs: 3000,
+    disableRetry: false,
+    logResult: false,
+    trace: false,
+    waitForUserDecision: false,
+    retryOnStatusCodeList: [408, 429, 500, 502, 503, 504],
+    retryOnMethodList: ['GET', 'HEAD', 'OPTIONS'],
+    retryIntervalInMillisList: [0, 200, 500, 1000, 1000],
+    retryJitter: 'equal',
+    respectRetryAfterHeader: true,
+    retryAfterStatusCodeList: [429, 503],
+    maxRetryAfterMs: 30000,
+    retryAfterJitterRatio: 0.1,
+    topicToConfigDict: {},
+};
+```
+
+All options are explained in the [configuration guide][docs-configuration].
+
+## Documentation
+
+| Guide                                    | Content |
+|------------------------------------------|---------|
+| [Getting started][docs-getting-started]  | Installation, setup, topics, first request |
+| [Configuration][docs-configuration]      | All options, config levels, topic overrides, typed topics |
+| [HTTP methods][docs-http-methods]        | All verbs, why write requests are opt-in, idempotency |
+| [Retry strategy][docs-retry-strategy]    | Retry loop, jitter, exponential backoff, Retry-After, user decision |
+| [Events and state][docs-events]          | Signals, event stream, deprecated callbacks |
+| [Signal API][docs-signal-api]            | `resilientResource()` |
+| [Interceptor][docs-interceptor]          | Resilience for plain `HttpClient` requests and `httpResource` |
+| [Behaviour notes][docs-behaviour]        | Lazy execution, falsy failover responses, CORS |
+| [Testing your app][docs-testing]         | Testing with `HttpTestingController` and fake timers |
+| [Migration to 3.x][docs-migration]       | Upgrade guide from 2.x |
+| [Architecture][docs-architecture]        | Module layout, request flow, design decisions |
+| [Contributing][docs-contributing]        | Development setup, scripts, commits, releases |
+
+The [release notes][release-notes] list all changes per version. The [demo app][demo] shows all features in action.
+
+**Love the Resilient HTTP Client? Give our repo a star :star: :arrow_up:.**
+
+[angular-http-client]: https://angular.dev/api/common/http/HttpClient
+[retry-after]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Retry-After
+[release-notes]: https://github.com/tobiasbrenner/resilient-http-service/blob/main/RELEASE_NOTES.md
+[docs-getting-started]: https://github.com/tobiasbrenner/resilient-http-service/blob/main/docs/getting-started.md
+[docs-configuration]: https://github.com/tobiasbrenner/resilient-http-service/blob/main/docs/configuration.md
+[docs-http-methods]: https://github.com/tobiasbrenner/resilient-http-service/blob/main/docs/http-methods.md
+[docs-retry-strategy]: https://github.com/tobiasbrenner/resilient-http-service/blob/main/docs/retry-strategy.md
+[docs-events]: https://github.com/tobiasbrenner/resilient-http-service/blob/main/docs/events-and-state.md
+[docs-signal-api]: https://github.com/tobiasbrenner/resilient-http-service/blob/main/docs/signal-api.md
+[docs-interceptor]: https://github.com/tobiasbrenner/resilient-http-service/blob/main/docs/interceptor.md
+[demo]: https://github.com/tobiasbrenner/resilient-http-client-demo
+[live-demo]: https://tobiasbrenner.github.io/resilient-http-client-demo/
+[docs-behaviour]: https://github.com/tobiasbrenner/resilient-http-service/blob/main/docs/behaviour-notes.md
+[docs-testing]: https://github.com/tobiasbrenner/resilient-http-service/blob/main/docs/testing.md
+[docs-migration]: https://github.com/tobiasbrenner/resilient-http-service/blob/main/docs/migration-v3.md
+[docs-architecture]: https://github.com/tobiasbrenner/resilient-http-service/blob/main/docs/architecture.md
+[docs-contributing]: https://github.com/tobiasbrenner/resilient-http-service/blob/main/docs/contributing.md
