@@ -34,6 +34,8 @@ jobs:
       run: yarn run build
     - name: Test
       run: yarn run test
+    - name: Generate docs
+      run: yarn run doc
     - name: Lint
       run: yarn run lint
     - name: Prettier
