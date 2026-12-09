@@ -16,13 +16,13 @@ yarn install
 
 | Command                 | Description |
 |-------------------------|-------------|
-| `yarn build`            | Builds the library with `@angular/build:library` into `dist/resilient-http-client` and copies `README.md` and `LICENSE` into the package |
+| `yarn build`            | Builds the library with `@angular/build:library` into `dist/resilient-http-client`, incl. `README.md`, `LICENSE` and `RELEASE_NOTES.md` |
 | `yarn test`             | Runs the unit tests once with Vitest (`@angular/build:unit-test`), incl. coverage |
 | `yarn test:watch`       | Runs the unit tests in watch mode |
 | `yarn lint`             | Runs ESLint with auto fix |
 | `yarn prettier:check`   | Checks the formatting |
 | `yarn prettier:write`   | Formats the sources |
-| `yarn doc`              | Generates the Compodoc API reference into `generated/api-docs` and copies it into the package |
+| `yarn doc`              | Generates the Compodoc API reference into `generated/api-docs` and copies it into the built package |
 
 Run a single test file or test:
 

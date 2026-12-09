@@ -32,7 +32,6 @@ jobs:
       - name: Build, test and generate docs
         run: |
           yarn run build
-          yarn run copyReleaseNotes
           yarn run test
           yarn run doc
       - name: Publish

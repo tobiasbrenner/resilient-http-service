@@ -17,7 +17,24 @@
           "builder": "@angular/build:library",
           "options": {
             "tsConfig": "projects/resilient-http-client/tsconfig.lib.prod.json",
-            "outputPath": "dist/resilient-http-client"
+            "outputPath": "dist/resilient-http-client",
+            "assets": [
+              {
+                "glob": "README.md",
+                "input": ".",
+                "output": "."
+              },
+              {
+                "glob": "LICENSE",
+                "input": ".",
+                "output": "."
+              },
+              {
+                "glob": "RELEASE_NOTES.md",
+                "input": ".",
+                "output": "."
+              }
+            ]
           },
           "configurations": {
             "production": {

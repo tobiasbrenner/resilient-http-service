@@ -1,22 +1,20 @@
 {
   "name": "resilient-http-client",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "private": true,
   "description": "Resilient HTTP requests for Angular: retries, jitter, Retry-After, user decisions, signals and an interceptor",
   "scripts": {
     "ng": "ng",
     "prepare": "husky",
-    "build": "ng build && yarn run copyPackageFiles",
+    "build": "ng build",
     "test": "ng test --watch=false",
     "test:watch": "ng test",
     "lint": "eslint --fix ./projects/resilient-http-client/src",
     "prettier:check": "prettier --check './projects/resilient-http-client/src'",
     "prettier:write": "prettier --write './projects/resilient-http-client/src'",
-    "doc": "yarn run doc:compodoc && yarn run copyApiDocs",
+    "doc": "yarn run doc:compodoc && yarn run doc:copy",
     "doc:compodoc": "compodoc -p ./projects/resilient-http-client/tsconfig.lib.json -n resilient-http-client -d generated/api-docs --hideGenerator --unitTestCoverage ./generated/coverage/coverage-summary.json --disableCoverage",
-    "copyPackageFiles": "copyfiles README.md LICENSE ./dist/resilient-http-client/",
-    "copyApiDocs": "copyfiles -a -u 1 './generated/api-docs/**/*.*' ./dist/resilient-http-client/",
-    "copyReleaseNotes": "copyfiles './RELEASE_NOTES.md' ./dist/resilient-http-client/"
+    "doc:copy": "node -e \"require('node:fs').cpSync('generated/api-docs', 'dist/resilient-http-client/api-docs', { recursive: true })\""
   },
   "repository": {
     "type": "git",
@@ -32,6 +30,9 @@
     "npm": ">=11.5.1"
   },
   "packageManager": "yarn@1.22.22",
+  "resolutions": {
+    "i18next": "^26.3.4"
+  },
   "dependencies": {
     "@angular/common": "^22.3.2",
     "@angular/compiler": "^22.3.2",
@@ -50,7 +51,6 @@
     "@eslint/js": "10.0.1",
     "@vitest/coverage-v8": "5.1.2",
     "angular-eslint": "22.8.0",
-    "copyfiles": "2.4.1",
     "eslint": "10.16.0",
     "eslint-config-prettier": "10.2.0",
     "husky": "9.1.7",
