@@ -151,12 +151,14 @@ All options are explained in the [configuration guide][docs-configuration].
 | [Contributing][docs-contributing]        | Development setup, scripts, commits, releases |
 
 The [release notes][release-notes] list all changes per version. The [demo app][demo] shows all features in action.
+Please report vulnerabilities as described in the [security policy][security].
 
 **Love the Resilient HTTP Client? Give our repo a star :star: :arrow_up:.**
 
 [angular-http-client]: https://angular.dev/api/common/http/HttpClient
 [retry-after]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Retry-After
 [release-notes]: https://github.com/tobiasbrenner/resilient-http-service/blob/main/RELEASE_NOTES.md
+[security]: https://github.com/tobiasbrenner/resilient-http-service/blob/main/SECURITY.md
 [docs-getting-started]: https://github.com/tobiasbrenner/resilient-http-service/blob/main/docs/getting-started.md
 [docs-configuration]: https://github.com/tobiasbrenner/resilient-http-service/blob/main/docs/configuration.md
 [docs-http-methods]: https://github.com/tobiasbrenner/resilient-http-service/blob/main/docs/http-methods.md

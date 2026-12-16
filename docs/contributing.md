@@ -66,6 +66,10 @@ build(deps): update Angular to 22.3
 
 The `commit-msg` hook rejects other messages.
 
+## Security
+
+Do not report vulnerabilities in public issues or pull requests. Follow the [security policy](../SECURITY.md) instead.
+
 ## Releasing
 
 1. Update the version in `projects/resilient-http-client/package.json` (and the workspace `package.json`).
