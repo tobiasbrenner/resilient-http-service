@@ -137,4 +137,12 @@ Security update of the build tooling. The library code is unchanged.
 - Security: the publish workflow runs on pushes to `main` only. Before, it was triggered via `workflow_run`, which
   could have run code from fork pull requests with the permission to publish via npm trusted publishing.
 
+## 3.0.2 Release
+Security update of the build tooling. The library code is unchanged.
+
+- Fix three moderate vulnerabilities in development dependencies: `css-what` (via `@compodoc/compodoc`) is resolved
+  to the patched 8.1.0 ([GHSA-4x64-245j-54h4](https://github.com/advisories/GHSA-4x64-245j-54h4),
+  [GHSA-2xp8-p559-r942](https://github.com/advisories/GHSA-2xp8-p559-r942),
+  [GHSA-9j36-46c5-8qff](https://github.com/advisories/GHSA-9j36-46c5-8qff)).
+
 [topicConfig]: https://github.com/tobiasbrenner/resilient-http-service/blob/main/projects/resilient-http-client/src/lib/model/type/resilience-config.type.ts
