@@ -1,6 +1,6 @@
 {
   "name": "resilient-http-client",
-  "version": "3.0.1",
+  "version": "3.0.2",
   "private": true,
   "description": "Resilient HTTP requests for Angular: retries, jitter, Retry-After, user decisions, signals and an interceptor",
   "scripts": {
@@ -31,7 +31,8 @@
   },
   "packageManager": "yarn@1.22.22",
   "resolutions": {
-    "i18next": "^26.3.4"
+    "i18next": "^26.3.4",
+    "css-what": "^8.1.0"
   },
   "dependencies": {
     "@angular/common": "^22.3.2",
