@@ -1,6 +1,9 @@
 {
   "name": "resilient-http-client",
-  "version": "3.0.2",
+  "version": "3.0.3",
+  "description": "Resilient HTTP client for Angular: retry with exponential backoff and jitter, Retry-After support, user decisions, signals and an HttpClient interceptor",
+  "author": "Tobias Brenner <tobias.brenner1981@gmail.com>",
+  "homepage": "https://tobiasbrenner.github.io/resilient-http-client-demo/",
   "exports": {
     ".": "./src/public-api.ts"
   },
@@ -16,7 +19,30 @@
     "type": "git",
     "url": "git+https://github.com/tobiasbrenner/resilient-http-service.git"
   },
-  "keywords": ["resilient-http-client", "resilience", "http", "Angular", "HttpClient", "retry", "retry-after", "signals", "resource"],
+  "keywords": [
+    "angular",
+    "ngx",
+    "angular-library",
+    "httpclient",
+    "http-client",
+    "http",
+    "interceptor",
+    "http-interceptor",
+    "retry",
+    "retry-after",
+    "backoff",
+    "exponential-backoff",
+    "jitter",
+    "resilience",
+    "fault-tolerance",
+    "rxjs",
+    "signals",
+    "httpresource",
+    "rxresource",
+    "rate-limit",
+    "429",
+    "503"
+  ],
   "bugs": {
     "url": "https://github.com/tobiasbrenner/resilient-http-service/issues",
     "email": "tobias.brenner1981@gmail.com"

@@ -1,6 +1,14 @@
 # Resilient HTTP Client
 
-Resilient HTTP requests for Angular, built on top of [`HttpClient`][angular-http-client]:
+[![npm version][badge-npm-version]][npm]
+[![npm downloads][badge-npm-downloads]][npm]
+[![build][badge-build]][build]
+[![license][badge-license]][license]
+
+Resilient HTTP client for Angular: retry with exponential backoff and jitter, Retry-After support, user decisions,
+signals and an HttpClient interceptor.
+
+Built on top of Angular's [`HttpClient`][angular-http-client], it offers:
 
 - configurable retries with **jitter** and **exponential backoff**
 - respects the [`Retry-After`][retry-after] header of `429` and `503` responses
@@ -173,3 +181,10 @@ Please report vulnerabilities as described in the [security policy][security].
 [docs-migration]: https://github.com/tobiasbrenner/resilient-http-service/blob/main/docs/migration-v3.md
 [docs-architecture]: https://github.com/tobiasbrenner/resilient-http-service/blob/main/docs/architecture.md
 [docs-contributing]: https://github.com/tobiasbrenner/resilient-http-service/blob/main/docs/contributing.md
+[npm]: https://www.npmjs.com/package/resilient-http-client
+[build]: https://github.com/tobiasbrenner/resilient-http-service/actions/workflows/build-lint-test.yml
+[license]: https://github.com/tobiasbrenner/resilient-http-service/blob/main/LICENSE
+[badge-npm-version]: https://img.shields.io/npm/v/resilient-http-client
+[badge-npm-downloads]: https://img.shields.io/npm/dm/resilient-http-client
+[badge-build]: https://github.com/tobiasbrenner/resilient-http-service/actions/workflows/build-lint-test.yml/badge.svg
+[badge-license]: https://img.shields.io/npm/l/resilient-http-client
