@@ -145,4 +145,12 @@ Security update of the build tooling. The library code is unchanged.
   [GHSA-2xp8-p559-r942](https://github.com/advisories/GHSA-2xp8-p559-r942),
   [GHSA-9j36-46c5-8qff](https://github.com/advisories/GHSA-9j36-46c5-8qff)).
 
+## 3.0.3 Release
+Metadata update of the npm package. The library code is unchanged.
+
+- Add a `description`, `author` and `homepage` to the package and extend the keywords, so the package is easier to
+  find on npm.
+- Add badges and a plain text introduction to the README.
+- Add a security policy.
+
 [topicConfig]: https://github.com/tobiasbrenner/resilient-http-service/blob/main/projects/resilient-http-client/src/lib/model/type/resilience-config.type.ts
